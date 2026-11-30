@@ -24,6 +24,7 @@ macro_rules! say {
     };
 }
 
+mod clean;
 mod disk;
 
 /// Version of the `--json` output, in both modes. Raise it when a key is
@@ -35,6 +36,7 @@ const USAGE: &str = "\
 Usage: cargo heft [--target-dir <DIR>] [--top <N>] [--json]
        cargo heft --what-if [--profile <NAME>] [--only <IDS>] [--json] [-- <cargo build args>]
        cargo heft disk [--projects <DIR>]... [--json]
+       cargo heft clean [--rebuilt] [--download] [--exclude <X>]... [--projects <DIR>]... [--json]
 
   --target-dir <DIR>  directory to measure (default: the workspace's target dir)
   --top <N>           crates to list (default 15)
@@ -49,6 +51,8 @@ Usage: cargo heft [--target-dir <DIR>] [--top <N>] [--json]
                       removing each part would cost (reads only)
   disk --projects <DIR>
                       also the target directories of the workspaces under DIR
+  clean               a cleaning plan, dry run: what disk found that could go,
+                      by the command that removes it (nothing is removed)
   -V, --version       print the version";
 
 const EXAMPLES: &str = "\
@@ -813,6 +817,10 @@ fn run() -> Result<(), String> {
     if args.peek().is_some_and(|a| a == "disk") {
         args.next();
         return disk::run(args);
+    }
+    if args.peek().is_some_and(|a| a == "clean") {
+        args.next();
+        return clean::run(args);
     }
     let (mut target, mut top, mut json) = (None, None, false);
     let (mut whatif, mut profile, mut extra, mut only) = (false, None, None, None);

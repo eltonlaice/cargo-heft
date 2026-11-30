@@ -23,7 +23,7 @@ pub enum Class {
 }
 
 impl Class {
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Class::Rebuilt => "rebuilt",
             Class::Download => "download",
@@ -155,7 +155,7 @@ fn measure(
     }
 }
 
-fn home_dir(var: &str, default: &str) -> Result<PathBuf, String> {
+pub fn home_dir(var: &str, default: &str) -> Result<PathBuf, String> {
     match env::var_os(var) {
         Some(p) if !p.is_empty() => Ok(PathBuf::from(p)),
         _ => env::home_dir()

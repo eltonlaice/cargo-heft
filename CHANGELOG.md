@@ -17,6 +17,14 @@ Notable changes to cargo-heft. The format follows
   or `build.build-dir` are found, and a shared one is counted once. (#49)
 - `cargo heft disk --json`, with its own `schema_version`, documented in
   `docs/disk.md`. (#51)
+- `cargo heft clean`: a cleaning plan, dry run only. What `disk` found that
+  could go, grouped by the command that removes it (`cargo clean gc`,
+  `rustup toolchain uninstall`, `cargo clean --manifest-path`), with each
+  absolute path, its size, class and risk. `--rebuilt` (the default) and
+  `--download` choose the classes, `--exclude` leaves parts out, `--json`
+  gives `would_free_bytes`, `actions` and `warnings`. Installed tools,
+  settings, credentials and toolchains in use are never in it. Documented in
+  `docs/clean.md`. (#53)
 
 ### Changed
 

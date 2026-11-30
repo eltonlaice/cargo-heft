@@ -104,6 +104,10 @@ rustup home: ~/.rustup (4.25 GB, 4057.1 MiB in the units du -h uses)
 It removes nothing. What each part is and what removing it costs is in
 [docs/disk.md](docs/disk.md).
 
+`cargo heft clean` turns that into a plan: what could go, grouped by the
+command that removes it, with each path and what removing it costs. It is a
+dry run and removes nothing either ([docs/clean.md](docs/clean.md)).
+
 ## Options
 
 - `--target-dir <DIR>`: measure this directory instead of the workspace's.
@@ -122,6 +126,10 @@ It removes nothing. What each part is and what removing it costs is in
   directory. With `--projects <DIR>` (repeatable), also the target directory
   of each Cargo workspace under `DIR`. With `--json`, machine-readable output
   (schema in [docs/disk.md](docs/disk.md)).
+- `clean`: the same homes as `disk`, as a dry-run cleaning plan. `--rebuilt`
+  (default) and `--download` choose what is planned, `--exclude <X>` leaves a
+  part out, `--projects` and `--json` as for `disk`
+  (schema in [docs/clean.md](docs/clean.md)).
 
 ## Results
 
