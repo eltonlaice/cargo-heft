@@ -3,8 +3,9 @@
 `cargo heft` measures one target directory. `cargo heft disk` measures what
 Rust keeps outside it: the Cargo home, the rustup home and, when asked, the
 target directories of other projects. It reads only.
-Cleaning comes later, as a separate subcommand, and only if users ask for it
-(see #45).
+`cargo heft clean` turns this inventory into a dry-run cleaning plan
+([clean.md](clean.md)); removing comes later, only if users ask for it
+(#45, #54).
 
 ## Where it looks
 
