@@ -6,6 +6,8 @@ Notable changes to cargo-heft. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
 ### Added
 
 - Windows support. Sizes are allocation sizes and a file is identified by its
@@ -167,7 +169,8 @@ First release.
 - Support for the classic target layout and the build-dir v2 layout of
   Cargo 1.100.
 
-[Unreleased]: https://github.com/eltonlaice/cargo-heft/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/eltonlaice/cargo-heft/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/eltonlaice/cargo-heft/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/eltonlaice/cargo-heft/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/eltonlaice/cargo-heft/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/eltonlaice/cargo-heft/compare/v0.2.1...v0.2.2
