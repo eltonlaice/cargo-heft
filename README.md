@@ -47,7 +47,7 @@ See [how it counts](docs/how-it-counts.md) for the details and the limits.
 ## Usage
 
 ```
-cargo install cargo-heft
+cargo install --locked cargo-heft
 ```
 
 Then, in a workspace you have built:
