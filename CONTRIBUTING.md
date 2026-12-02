@@ -93,3 +93,7 @@ GitHub release from the changelog section.
 
 Contributions are accepted under the same terms as the project: MIT or
 Apache-2.0, at the user's option.
+
+## Minimum Rust version
+
+cargo-heft builds on Rust 1.88 or newer (`rust-version` in Cargo.toml). Keep changes within it, or raise it in the same PR and say why.
