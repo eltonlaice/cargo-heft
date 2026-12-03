@@ -26,6 +26,7 @@ macro_rules! say {
 
 mod clean;
 mod disk;
+mod rebuild;
 
 /// Version of the `--json` output, in both modes. Raise it when a key is
 /// removed or renamed, or a value changes meaning; adding a key does not
@@ -37,6 +38,7 @@ Usage: cargo heft [--target-dir <DIR>] [--top <N>] [--json]
        cargo heft --what-if [--profile <NAME>] [--only <IDS>] [--json] [-- <cargo build args>]
        cargo heft disk [--projects <DIR>]... [--json]
        cargo heft clean [--rebuilt] [--download] [--exclude <X>]... [--projects <DIR>]... [--json]
+       cargo heft rebuild [--top <N>] [--json] [-- <cargo build args>]
 
   --target-dir <DIR>  directory to measure (default: the workspace's target dir)
   --top <N>           crates to list (default 15)
@@ -53,6 +55,8 @@ Usage: cargo heft [--target-dir <DIR>] [--top <N>] [--json]
                       also the target directories of the workspaces under DIR
   clean               a cleaning plan, dry run: what disk found that could go,
                       by the command that removes it (nothing is removed)
+  rebuild             how long a rebuild takes after an edit to each workspace
+                      crate, how many crates it recompiles, and what to change
   -V, --version       print the version";
 
 const EXAMPLES: &str = "\
@@ -63,7 +67,8 @@ Examples:
   cargo heft --what-if -- -p my-crate what each profile setting would save
   cargo heft --what-if --only configured,line-tables
   cargo heft disk                     what Rust keeps in ~/.cargo and ~/.rustup
-  cargo heft disk --projects ~/code   and in the target/ of each project there";
+  cargo heft disk --projects ~/code   and in the target/ of each project there
+  cargo heft rebuild                  which crate edits make rebuilds slow, and why";
 
 /// Profile settings `--what-if` tries: the id `--only` takes, the name shown,
 /// and (key, value) pairs of `[profile.*]`.
@@ -821,6 +826,10 @@ fn run() -> Result<(), String> {
     if args.peek().is_some_and(|a| a == "clean") {
         args.next();
         return clean::run(args);
+    }
+    if args.peek().is_some_and(|a| a == "rebuild") {
+        args.next();
+        return rebuild::run(args);
     }
     let (mut target, mut top, mut json) = (None, None, false);
     let (mut whatif, mut profile, mut extra, mut only) = (false, None, None, None);

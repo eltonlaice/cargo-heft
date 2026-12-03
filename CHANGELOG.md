@@ -6,6 +6,21 @@ Notable changes to cargo-heft. The format follows
 
 ## [Unreleased]
 
+## [Unreleased]
+
+### Added
+
+- `cargo heft rebuild`: how long `cargo build` takes after a one-line edit to
+  each workspace crate (the 10 with most dependents by default, `--top N`
+  for more, plus the cheapest built one as a floor), how many crates it recompiles, and
+  which crates use the slowest one directly. It appends an unused function to
+  the crate's root file, builds, and puts the file back byte for byte, also
+  on Ctrl-C. On nushell an edit to a base crate costs 21.7 s and recompiles
+  25 crates, against 2.9 s for `nu` at the top: the crate graph, not a
+  profile setting, decides how long a rebuild takes. The floor is picked
+  among the crates a plain `cargo build` builds. `--json` and `-- <cargo build
+  args>` as for `--what-if`.
+
 ## [0.4.0] - 2026-12-02
 
 ### Added
