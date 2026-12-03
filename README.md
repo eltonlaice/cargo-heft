@@ -38,6 +38,9 @@ macOS, Linux and Windows.
   Cargo 1.100.
 - JSON output for scripts and CI, for both the target report and
   `cargo heft disk`.
+- `cargo heft rebuild` times a rebuild after a one-line edit to each workspace
+  crate, counts the crates recompiled after it, and names the crate to split.
+  Every edited file is put back byte for byte, even on Ctrl-C.
 - `cargo heft disk` measures the Cargo home and the rustup home by part and
   says what removing each part would cost, and with `--projects <DIR>` the
   target directory of every workspace under a directory.
@@ -59,6 +62,7 @@ cargo heft --what-if    # what would each profile setting save?
 cargo heft --json       # machine-readable output
 cargo heft disk         # what Rust keeps in ~/.cargo and ~/.rustup
 cargo heft disk --projects ~/code   # and in the target/ of each project there
+cargo heft rebuild      # which crate edits make rebuilds slow, and what to change
 ```
 
 Part of the output for ripgrep after a `dev` build:
