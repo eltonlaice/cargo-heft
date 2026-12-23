@@ -115,6 +115,7 @@ dry run and removes nothing either ([docs/clean.md](docs/clean.md)).
 ## Options
 
 - `--target-dir <DIR>`: measure this directory instead of the workspace's.
+  Without it, a separate build directory (`build.build-dir`) is measured too.
 - `--top <N>`: how many crates to list (default 15).
 - `--json`: machine-readable output. It has a `schema_version`, which goes up
   when a key is removed or renamed or a value changes meaning.

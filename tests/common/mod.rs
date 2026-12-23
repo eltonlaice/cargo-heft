@@ -336,6 +336,7 @@ pub fn assert_consistent(v: &Value) {
         "by_crate",
         "by_kind",
         "by_profile",
+        "directories",
         "duplicated_metadata_bytes",
         "schema_version",
         "target_dir",
@@ -353,6 +354,16 @@ pub fn assert_consistent(v: &Value) {
         report["target_dir"].as_str().is_some_and(|s| !s.is_empty()),
         "target_dir is not a non-empty string: {}",
         report["target_dir"]
+    );
+
+    let directories = report["directories"].as_array().expect("directories");
+    assert_eq!(
+        directories
+            .iter()
+            .map(|d| d["bytes"].as_u64().expect("bytes of a directory"))
+            .sum::<u64>(),
+        total,
+        "the directories must add up to the total: {directories:?}"
     );
 
     for view in ["by_kind", "by_content", "by_profile", "by_crate"] {

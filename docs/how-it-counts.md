@@ -28,6 +28,18 @@ object files and metadata between the compiled artifacts and `incremental/`.
 A file shared that way counts as the artifact, so "incremental" is what you
 would free by deleting that directory.
 
+## A separate build directory
+
+With `build.build-dir` or `CARGO_BUILD_BUILD_DIR`, Cargo keeps the
+intermediate files (dependencies, incremental cache, fingerprints) outside
+the target directory. `cargo heft` then measures both as one build and gives
+the size of each. A file hard-linked between the two counts in the build
+directory, so the target directory's size is what deleting that one would
+free. A build directory inside the target directory is not counted in it.
+
+`--target-dir <DIR>` measures only the directory it names. `--what-if` keeps
+all its files in its own temporary directory and does not use yours.
+
 ## What is inside the files
 
 The "by content" view opens `.rlib` archives, `.a` static libraries, object
@@ -69,4 +81,6 @@ the profile and the kinds keep their names.
 - `--what-if` runs five full builds, so it takes five times as long as a
   clean build. `--only` picks fewer. Ctrl-C stops it and removes the
   temporary build directory. `incremental = false` also makes rebuilds after an edit
-  slower, so that saving is for CI more than for local work.
+  slower. On CI there is usually nothing to set: Cargo 1.99 and later turn
+  incremental off when `CI` is set, unless it was turned on explicitly with
+  `CARGO_INCREMENTAL` or `build.incremental`.
