@@ -1,5 +1,5 @@
 //! `cargo heft rebuild` edits the user's source files. However a run ends,
-//! only its own function may come out of them again.
+//! only its own line may come out of them again.
 
 mod common;
 
@@ -10,7 +10,7 @@ use std::process::Command;
 use common::*;
 
 const CORE: &str = "pub fn a() -> u8 { 1 }\n";
-const PROBE: &str = "\n#[allow(dead_code)]\nfn __cargo_heft_rebuild_probe() {}\n";
+const PROBE: &str = "\nconst _: () = (); // added by `cargo heft rebuild`\n";
 
 /// A workspace of two crates, `app` using `corelib`.
 fn workspace(dir: &Path) {
@@ -73,6 +73,16 @@ fn every_file_is_put_back_and_a_second_run_works() {
 }
 
 #[test]
+fn a_crate_that_forbids_dead_code_is_timed() {
+    let dir = TempDir::new("rebuild-forbid");
+    workspace(dir.path());
+    let strict = format!("#![forbid(dead_code)]\n{CORE}");
+    fs::write(dir.join("core/src/lib.rs"), &strict).unwrap();
+    stdout(&mut rebuild(dir.path()));
+    assert_eq!(core(dir.path()), strict);
+}
+
+#[test]
 fn what_a_killed_run_left_is_removed() {
     let dir = TempDir::new("rebuild-left");
     workspace(dir.path());
@@ -82,14 +92,14 @@ fn what_a_killed_run_left_is_removed() {
 }
 
 /// A `RUSTC_WRAPPER` that runs `action` in the build that times `corelib`:
-/// the one with the function in the file. `$HEFT` is cargo-heft's process id.
+/// the one with the added line in the file. `$HEFT` is cargo-heft's process id.
 #[cfg(unix)]
 fn write_wrapper(dir: &Path, action: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let wrapper = dir.join("wrapper.sh");
     let script = format!(
         "#!/bin/sh\ncase \"$*\" in *'--crate-name corelib'*)\n\
-         if grep -q heft_rebuild_probe core/src/lib.rs; then\n\
+         if grep -q 'cargo heft rebuild' core/src/lib.rs; then\n\
          HEFT=$(ps -o ppid= -p $PPID)\n{action}\nfi;; esac\nexec \"$@\"\n"
     );
     fs::write(&wrapper, script).unwrap();
@@ -107,7 +117,7 @@ fn during_the_timing(dir: &Path, action: &str) -> std::process::Output {
 #[test]
 #[cfg(unix)]
 fn an_edit_saved_during_the_timing_is_kept() {
-    // An editor that has the file without the function, and one that has it.
+    // An editor that has the file without the added line, and one that has it.
     let new = "pub fn a() -> u8 { 1 }\npub fn mine() {}\n";
     for (name, saved) in [
         ("rebuild-edit", new.to_string()),
