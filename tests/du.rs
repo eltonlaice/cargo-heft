@@ -254,7 +254,8 @@ fn what_if_measures_each_setting() {
     // `<=`: where Cargo already builds without incremental, nothing changes.
     assert!(size("incremental = false") <= size("as configured"));
     assert!(size("line-tables-only, no incremental") <= size("debug = \"line-tables-only\""));
-    assert!(size("debug = \"line-tables-only\"") < size("as configured"));
+    // `<=`: nightly Cargo already has this as its `dev` default.
+    assert!(size("debug = \"line-tables-only\"") <= size("as configured"));
 }
 
 #[test]

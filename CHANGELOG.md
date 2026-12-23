@@ -6,6 +6,8 @@ Notable changes to cargo-heft. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-23
+
 ### Fixed
 
 - `cargo heft rebuild` printed an empty table and said nothing was built when
@@ -214,7 +216,8 @@ First release.
 - Support for the classic target layout and the build-dir v2 layout of
   Cargo 1.100.
 
-[Unreleased]: https://github.com/eltonlaice/cargo-heft/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/eltonlaice/cargo-heft/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/eltonlaice/cargo-heft/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/eltonlaice/cargo-heft/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/eltonlaice/cargo-heft/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/eltonlaice/cargo-heft/compare/v0.3.0...v0.3.1
