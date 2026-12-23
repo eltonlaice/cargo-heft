@@ -14,9 +14,10 @@ second most common complaint about the Rust toolchain in the
 `du` gives you one number. cargo-heft splits it by kind of file, by crate,
 and by what is inside the files: debuginfo, metadata and code.
 
-It only reads: nothing in your `target/`, Cargo home or rustup home is changed
-or deleted. It runs on
-macOS, Linux and Windows.
+The reports only read: nothing in your `target/`, Cargo home or rustup home is
+changed or deleted. `cargo heft rebuild` is the exception: it runs `cargo build`
+in your workspace and adds one line to a source file while it times that crate.
+cargo-heft runs on macOS, Linux and Windows.
 
 [2025 State of Rust survey]: https://blog.rust-lang.org/2026/03/02/2025-State-Of-Rust-Survey-results/
 [goal]: https://goals.rust-lang.org/2026/target-dir-size.html
@@ -36,8 +37,7 @@ macOS, Linux and Windows.
   much each one would save.
 - Understands both the classic target layout and the build-dir layout of
   Cargo 1.100.
-- JSON output for scripts and CI, for both the target report and
-  `cargo heft disk`.
+- JSON output for scripts and CI, for every command.
 - `cargo heft rebuild` times a rebuild after a one-line edit to each workspace
   crate, counts the crates recompiled after it, and names the crate to split.
   Only its own line is added and cut off again, even on Ctrl-C, so edits you
@@ -136,6 +136,12 @@ dry run and removes nothing either ([docs/clean.md](docs/clean.md)).
   (default) and `--download` choose what is planned, `--exclude <X>` leaves a
   part out, `--projects` and `--json` as for `disk`
   (schema in [docs/clean.md](docs/clean.md)).
+- `rebuild`: time `cargo build` after an edit to each workspace crate. It
+  builds in your own target directory. `--top <N>` times the N crates with the
+  most dependents (default 10), `--json` is machine-readable output, and
+  `-- <args>` are extra arguments for `cargo build`. If it is killed outright,
+  its line, marked ``added by `cargo heft rebuild` ``, can stay at the end of a
+  file; the next run that times the crate removes it.
 
 ## Results
 

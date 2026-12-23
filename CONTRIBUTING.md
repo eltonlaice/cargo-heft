@@ -22,8 +22,8 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-CI runs the same three on Linux and macOS with stable Rust, and on Linux with
-the minimum supported Rust version (`rust-version` in `Cargo.toml`).
+CI runs the same three on Linux, macOS and Windows with stable Rust, and on
+Linux with the minimum supported Rust version (`rust-version` in `Cargo.toml`).
 A separate job runs `tests/layouts.rs` with Cargo 1.100.
 
 The tests drive the compiled binary as a black box:
@@ -38,7 +38,10 @@ The tests drive the compiled binary as a black box:
   and skips otherwise; the `layout-v2` CI job installs it, so there it cannot
   skip.
 - `tests/disk.rs` lays out Cargo and rustup homes by hand and checks
-  `cargo heft disk`.
+  `cargo heft disk`; `tests/clean.rs` does the same for `cargo heft clean`.
+- `tests/rebuild.rs` runs `cargo heft rebuild` on a workspace of two crates and
+  checks that the source files come back intact after an edit, a failed build
+  or a signal.
 - `tests/cli.rs` pins the command line: flags, errors and exit codes.
 - Unit tests in `src/main.rs` pin how single paths are classified.
 
