@@ -6,6 +6,13 @@ Notable changes to cargo-heft. The format follows
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-24
+
+### Fixed
+
+- `cargo install --locked` warned that serde 1.0.229 is yanked: `Cargo.lock`
+  now has 1.0.230. Reported and fixed by @xtqqczze. (#94, #95)
+
 ## [0.5.1] - 2026-12-23
 
 ### Fixed
@@ -216,7 +223,8 @@ First release.
 - Support for the classic target layout and the build-dir v2 layout of
   Cargo 1.100.
 
-[Unreleased]: https://github.com/eltonlaice/cargo-heft/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/eltonlaice/cargo-heft/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/eltonlaice/cargo-heft/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/eltonlaice/cargo-heft/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/eltonlaice/cargo-heft/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/eltonlaice/cargo-heft/compare/v0.3.1...v0.4.0

@@ -33,6 +33,11 @@ jobs:
           test "$TAG" = "v$version" || { echo "tag $TAG, Cargo.toml $version"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - run: cargo test
+      - name: No yanked crates in Cargo.lock
+        run: |
+          out=$(cargo publish --dry-run --locked --no-verify 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          ! grep 'is yanked' <<< "$out"
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
       - run: cargo publish --locked
