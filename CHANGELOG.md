@@ -6,6 +6,8 @@ Notable changes to cargo-heft. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 ### Added
 
 - `cargo heft rebuild`: how long `cargo build` takes after a one-line edit to
@@ -15,10 +17,10 @@ Notable changes to cargo-heft. The format follows
   the crate's root file, builds, and cuts it off again, also on Ctrl-C, on
   SIGTERM and when the terminal is closed. The rest of the file is never
   written, so an edit saved meanwhile is kept. On nushell an edit to a base
-  crate costs 21.7 s and recompiles 25 crates, against 2.9 s for `nu` at the top: the crate graph, not a
-  profile setting, decides how long a rebuild takes. The floor is picked
-  among the crates a plain `cargo build` builds. `--json` and `-- <cargo build
-  args>` as for `--what-if`.
+  crate costs 21.7 s and recompiles 25 crates, against 2.9 s for `nu` at the
+  top: the crate graph, not a profile setting, decides how long a rebuild
+  takes. The floor is picked among the crates a plain `cargo build` builds.
+  `--json` and `-- <cargo build args>` as for `--what-if`.
 - `--json` has a `directories` list: the kind (`target` or `build`), path and
   size of each directory measured. (#80)
 
@@ -200,7 +202,8 @@ First release.
 - Support for the classic target layout and the build-dir v2 layout of
   Cargo 1.100.
 
-[Unreleased]: https://github.com/eltonlaice/cargo-heft/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/eltonlaice/cargo-heft/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/eltonlaice/cargo-heft/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/eltonlaice/cargo-heft/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/eltonlaice/cargo-heft/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/eltonlaice/cargo-heft/compare/v0.2.2...v0.3.0
