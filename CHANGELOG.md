@@ -26,7 +26,8 @@ Notable changes to cargo-heft. The format follows
 - A separate build directory (`build.build-dir`, `CARGO_BUILD_BUILD_DIR`) was
   left out of the report without a word. It is now measured with the target
   directory, the size of each is shown, and a file hard-linked between them is
-  counted once. (#80)
+  counted once. In `--json`, `total_bytes` and the breakdowns then cover both
+  directories; without a separate build directory nothing changes. (#80)
 - `--what-if` built into the workspace's separate build directory: it reused
   what was there, left its own files behind and did not measure them. It now
   keeps everything in its temporary directory. (#81)
