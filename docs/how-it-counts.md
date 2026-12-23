@@ -28,6 +28,10 @@ object files and metadata between the compiled artifacts and `incremental/`.
 A file shared that way counts as the artifact, so "incremental" is what you
 would free by deleting that directory.
 
+Reflinks (copy-on-write clones, on APFS, Btrfs or XFS) are separate files that
+share blocks. Each is counted in full, as `du` does, so deleting one can free
+less than its size.
+
 ## A separate build directory
 
 With `build.build-dir` or `CARGO_BUILD_BUILD_DIR`, Cargo keeps the
@@ -82,5 +86,5 @@ the profile and the kinds keep their names.
   clean build. `--only` picks fewer. Ctrl-C stops it and removes the
   temporary build directory. `incremental = false` also makes rebuilds after an edit
   slower. On CI there is usually nothing to set: Cargo 1.99 and later turn
-  incremental off when `CI` is set, unless it was turned on explicitly with
-  `CARGO_INCREMENTAL` or `build.incremental`.
+  incremental off when `CI` or `TF_BUILD` (Azure Pipelines) is set, unless it
+  was turned on explicitly with `CARGO_INCREMENTAL` or `build.incremental`.

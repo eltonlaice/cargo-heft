@@ -774,7 +774,7 @@ fn what_if(
         );
     }
     say!("\n  note: these are builds from scratch. `incremental = false` makes rebuilds after an");
-    say!("  edit slower, and Cargo 1.99 and later already turn incremental off when `CI` is set.");
+    say!("  edit slower, and Cargo 1.99 and later already turn incremental off on CI.");
     say!("  Less debuginfo means a debugger shows less: `line-tables-only` keeps backtraces");
     say!("  with file and line.");
     Ok(())
