@@ -121,7 +121,8 @@ dry run and removes nothing either ([docs/clean.md](docs/clean.md)).
 - `--json`: machine-readable output. It has a `schema_version`, which goes up
   when a key is removed or renamed or a value changes meaning.
 - `--what-if`: compare profile settings.
-- `--profile <NAME>`: the profile `--what-if` builds (default `dev`).
+- `--profile <NAME>`: the profile `--what-if` builds. The default is the one
+  `cargo build` uses: `build.profile` (Cargo 1.101 and later), or else `dev`.
 - `--only <IDS>`: the settings `--what-if` builds, comma-separated, such as
   `--only configured,line-tables`. The ids are `configured`, `line-tables`,
   `no-debug`, `no-incremental` and `line-tables-no-incremental`.

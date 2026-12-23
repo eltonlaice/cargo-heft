@@ -180,8 +180,15 @@ fn stop_if_interrupted() {
     }
 }
 
-/// `cargo build`, returning the seconds and how many crates were compiled.
-fn build(extra: &[OsString]) -> Result<(f64, usize), String> {
+struct Built {
+    seconds: f64,
+    /// How many crates were compiled.
+    rebuilt: usize,
+    /// `None` if Cargo did not say.
+    profile: Option<String>,
+}
+
+fn build(extra: &[OsString]) -> Result<Built, String> {
     let start = Instant::now();
     let out = crate::cargo()
         // Unlike the "Compiling" lines, the messages are there when Cargo is
@@ -189,6 +196,7 @@ fn build(extra: &[OsString]) -> Result<(f64, usize), String> {
         .args(["build", "--message-format=json-render-diagnostics"])
         .args(extra)
         .env("CARGO_TERM_COLOR", "never")
+        .env("CARGO_TERM_QUIET", "false") // a quiet Cargo does not name the profile
         .output()
         .map_err(|e| format!("could not run cargo build: {e}"))?;
     let seconds = start.elapsed().as_secs_f64();
@@ -205,7 +213,11 @@ fn build(extra: &[OsString]) -> Result<(f64, usize), String> {
         .filter(|m| m["reason"] == "compiler-artifact" && m["fresh"] == false)
         .filter_map(|m| m["package_id"].as_str().map(String::from))
         .collect();
-    Ok((seconds, compiled.len()))
+    Ok(Built {
+        seconds,
+        rebuilt: compiled.len(),
+        profile: crate::named_profile(&out.stderr),
+    })
 }
 
 struct Row<'m> {
@@ -226,7 +238,13 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
                     .ok_or_else(|| format!("--top needs a whole number above 0\n{USAGE}"))?;
             }
             "--json" => json = true,
-            "--" => extra = args.by_ref().collect(),
+            // Cargo's output is not shown anyway, and `build` reads it.
+            "--" => {
+                extra = args
+                    .by_ref()
+                    .filter(|a| a != "--quiet" && a != "-q")
+                    .collect()
+            }
             "-h" | "--help" => {
                 say!("{USAGE}");
                 return Ok(());
@@ -254,8 +272,8 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
         stop_if_interrupted();
         result
     };
-    untimed()?;
-    let timed = |m: &Member| -> Result<(f64, usize), String> {
+    let profile = untimed()?.profile;
+    let timed = |m: &Member| -> Result<Built, String> {
         let probe = Probe::place(&m.src)?;
         let result = build(&extra);
         drop(probe);
@@ -272,7 +290,9 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
     let head = all.len().min(top);
     for (i, m) in all[..head].iter().enumerate() {
         eprintln!("timing {}/{head}: an edit to {}", i + 1, m.name);
-        let (seconds, rebuilt) = timed(m)?;
+        let Built {
+            seconds, rebuilt, ..
+        } = timed(m)?;
         if rebuilt == 0 {
             skipped.push(m.name.as_str()); // not part of this `cargo build`
             continue;
@@ -287,7 +307,9 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
     // dependents, which is what an edit costs when nothing sits downstream.
     for m in all[head..].iter().rev().filter(|m| m.default).take(3) {
         eprintln!("timing the floor: an edit to {}", m.name);
-        let (seconds, rebuilt) = timed(m)?;
+        let Built {
+            seconds, rebuilt, ..
+        } = timed(m)?;
         if rebuilt == 0 {
             skipped.push(m.name.as_str());
             continue;
@@ -322,16 +344,17 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
             .collect();
         say!(
             "{:#}",
-            serde_json::json!({ "schema_version": crate::SCHEMA_VERSION, "workspace_crates": all.len(), "crates": crates })
+            serde_json::json!({ "schema_version": crate::SCHEMA_VERSION, "profile": profile, "workspace_crates": all.len(), "crates": crates })
         );
         return Ok(());
     }
-    print_report(&rows, all.len(), all.len() > head + 1);
+    print_report(&rows, profile.as_deref(), all.len(), all.len() > head + 1);
     Ok(())
 }
 
-fn print_report(rows: &[Row], workspace: usize, untimed: bool) {
-    say!("rebuild after a one-line edit, by the crate edited (slowest first)\n");
+fn print_report(rows: &[Row], profile: Option<&str>, workspace: usize, untimed: bool) {
+    let profile = profile.map_or(String::new(), |p| format!(" with the `{p}` profile"));
+    say!("rebuild after a one-line edit{profile}, by the crate edited (slowest first)\n");
     say!(
         "  {:<28} {:>10} {:>9} {:>9}",
         "edited crate",

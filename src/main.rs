@@ -46,7 +46,7 @@ Usage: cargo heft [--target-dir <DIR>] [--top <N>] [--json]
   --json              machine-readable output
   --what-if           build this workspace from scratch once per profile setting,
                       in a temporary directory, and compare the sizes
-  --profile <NAME>    profile for --what-if (default: dev)
+  --profile <NAME>    profile for --what-if (default: what `cargo build` uses)
   --only <IDS>        settings --what-if builds, comma-separated (default: all):
                       configured, line-tables, no-debug, no-incremental,
                       line-tables-no-incremental
@@ -716,8 +716,50 @@ fn stop_if_interrupted(scratch: &Scratch) {
     }
 }
 
+/// The profile Cargo names in its last line, or in the error when a custom
+/// one is asked for outside the workspace that defines it.
+fn named_profile(stderr: &[u8]) -> Option<String> {
+    String::from_utf8_lossy(stderr).lines().find_map(|l| {
+        let l = l.trim_start();
+        let (name, _) = l
+            .strip_prefix("Finished `")
+            .and_then(|l| l.split_once("` profile"))
+            .or_else(|| {
+                l.strip_prefix("error: profile `")
+                    .and_then(|l| l.split_once("` is not defined"))
+            })?;
+        Some(name.to_string())
+    })
+}
+
+/// The profile a plain `cargo build` here would use: `build.profile` can
+/// change it from Cargo 1.101 on. Stable Cargo has no command that prints a
+/// setting, so let it build a package that has nothing to compile.
+fn default_profile(scratch: &Path) -> Option<String> {
+    let dir = scratch.join("ask");
+    fs::create_dir_all(&dir).ok()?;
+    let manifest = dir.join("Cargo.toml");
+    fs::write(
+        &manifest,
+        "[workspace]\n[package]\nname = \"ask\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\
+         [features]\noff = []\n\
+         [[bin]]\nname = \"ask\"\npath = \"ask.rs\"\nrequired-features = [\"off\"]\n",
+    )
+    .ok()?;
+    let out = cargo()
+        .args(["build", "--manifest-path"])
+        .arg(&manifest)
+        .env("CARGO_TARGET_DIR", dir.join("target"))
+        .env("CARGO_BUILD_BUILD_DIR", dir.join("target"))
+        .env("CARGO_TERM_QUIET", "false")
+        .env("CARGO_TERM_COLOR", "never")
+        .output()
+        .ok()?;
+    named_profile(&out.stderr)
+}
+
 fn what_if(
-    profile: &str,
+    profile: Option<String>,
     only: &[&Scenario],
     extra: &[OsString],
     json: bool,
@@ -725,6 +767,9 @@ fn what_if(
     interrupt::catch();
     let scratch = Scratch(env::temp_dir().join(format!("cargo-heft-{}", std::process::id())));
     let _ = cargo().arg("fetch").output(); // keep downloads out of the first timing
+    let profile = &profile
+        .or_else(|| default_profile(&scratch.0))
+        .unwrap_or_else(|| "dev".into());
     let prefix = format!(
         "CARGO_PROFILE_{}_",
         profile.to_uppercase().replace('-', "_")
@@ -977,7 +1022,7 @@ fn run() -> Result<(), String> {
     if whatif {
         let all: Vec<_> = SCENARIOS.iter().collect();
         return what_if(
-            profile.as_deref().unwrap_or("dev"),
+            profile,
             &only.unwrap_or(all),
             &extra.unwrap_or_default(),
             json,
@@ -1249,6 +1294,16 @@ mod tests {
             k(&format!("{v2}/out/build_script_build"), false),
             "build script executable"
         );
+    }
+
+    #[test]
+    fn cargo_names_the_profile_it_used() {
+        let name = |s: &str| named_profile(s.as_bytes());
+        let done = "warning: x\n    Finished `release` profile [optimized] target(s) in 0.12s\n";
+        assert_eq!(name(done).as_deref(), Some("release"));
+        let custom = "error: profile `fast` is not defined\n";
+        assert_eq!(name(custom).as_deref(), Some("fast"));
+        assert_eq!(name("error: no such command\n"), None);
     }
 
     #[test]

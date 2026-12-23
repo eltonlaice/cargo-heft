@@ -172,6 +172,23 @@ fn release_profile_is_reported() {
     assert_matches_du(report["total_bytes"].as_u64().unwrap(), &target);
 }
 
+/// Cargo has `build.profile` from 1.101 on; older ones ignore it, as must we.
+#[test]
+fn what_if_builds_the_profile_cargo_build_would() {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let version = stdout(Command::new(cargo).arg("--version"));
+    let minor = version.split('.').nth(1).unwrap().parse::<u32>().unwrap();
+    let json = stdout(
+        Command::new(env!("CARGO_BIN_EXE_cargo-heft"))
+            .args(["--what-if", "--json", "--only", "configured"])
+            .current_dir(fixture())
+            .env_remove("CARGO_TARGET_DIR")
+            .env("CARGO_BUILD_PROFILE", "release"),
+    );
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(v["profile"], if minor >= 101 { "release" } else { "dev" });
+}
+
 #[test]
 fn what_if_measures_each_setting() {
     let json = stdout(

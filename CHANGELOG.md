@@ -10,6 +10,13 @@ Notable changes to cargo-heft. The format follows
 
 - `cargo heft rebuild` printed an empty table and said nothing was built when
   Cargo was quiet: `-- --quiet`, `CARGO_TERM_QUIET` or `term.quiet`. (#89)
+- `--what-if` built `dev` even when `build.profile` (Cargo 1.101 and later)
+  gives `cargo build` another profile. It now builds that one. (#90)
+
+### Added
+
+- `cargo heft rebuild` names the profile it timed, also in `--json` as
+  `profile`. (#90)
 
 ## [0.5.0] - 2026-12-23
 

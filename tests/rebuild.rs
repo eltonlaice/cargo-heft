@@ -86,7 +86,17 @@ fn a_quiet_cargo_still_counts_what_it_compiled() {
         let mut rebuilt: Vec<_> = crates.iter().map(|c| &c["crates_rebuilt"]).collect();
         rebuilt.sort_by_key(|n| n.as_u64());
         assert_eq!(rebuilt, [1, 2], "{v}");
+        assert_eq!(v["profile"], "dev");
     }
+}
+
+#[test]
+fn the_profile_timed_is_named() {
+    let dir = TempDir::new("rebuild-profile");
+    workspace(dir.path());
+    let json = stdout(rebuild(dir.path()).args(["--", "--release"]));
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(v["profile"], "release");
 }
 
 #[test]
