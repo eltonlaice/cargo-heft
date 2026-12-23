@@ -184,7 +184,9 @@ fn stop_if_interrupted() {
 fn build(extra: &[OsString]) -> Result<(f64, usize), String> {
     let start = Instant::now();
     let out = crate::cargo()
-        .arg("build")
+        // Unlike the "Compiling" lines, the messages are there when Cargo is
+        // quiet. Errors still go to stderr, as text.
+        .args(["build", "--message-format=json-render-diagnostics"])
         .args(extra)
         .env("CARGO_TERM_COLOR", "never")
         .output()
@@ -196,11 +198,14 @@ fn build(extra: &[OsString]) -> Result<(f64, usize), String> {
             String::from_utf8_lossy(&out.stderr)
         ));
     }
-    let compiled = String::from_utf8_lossy(&out.stderr)
+    // A crate with a build script gives several artifacts: count it once.
+    let compiled: BTreeSet<String> = String::from_utf8_lossy(&out.stdout)
         .lines()
-        .filter(|l| l.trim_start().starts_with("Compiling "))
-        .count();
-    Ok((seconds, compiled))
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|m| m["reason"] == "compiler-artifact" && m["fresh"] == false)
+        .filter_map(|m| m["package_id"].as_str().map(String::from))
+        .collect();
+    Ok((seconds, compiled.len()))
 }
 
 struct Row<'m> {

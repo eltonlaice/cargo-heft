@@ -73,6 +73,23 @@ fn every_file_is_put_back_and_a_second_run_works() {
 }
 
 #[test]
+fn a_quiet_cargo_still_counts_what_it_compiled() {
+    let dir = TempDir::new("rebuild-quiet");
+    workspace(dir.path());
+    let mut flag = rebuild(dir.path());
+    flag.args(["--", "--quiet"]);
+    let mut variable = rebuild(dir.path());
+    variable.env("CARGO_TERM_QUIET", "true");
+    for mut cmd in [flag, variable] {
+        let v: serde_json::Value = serde_json::from_str(&stdout(&mut cmd)).unwrap();
+        let crates = v["crates"].as_array().unwrap();
+        let mut rebuilt: Vec<_> = crates.iter().map(|c| &c["crates_rebuilt"]).collect();
+        rebuilt.sort_by_key(|n| n.as_u64());
+        assert_eq!(rebuilt, [1, 2], "{v}");
+    }
+}
+
+#[test]
 fn a_crate_that_forbids_dead_code_is_timed() {
     let dir = TempDir::new("rebuild-forbid");
     workspace(dir.path());
