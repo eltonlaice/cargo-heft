@@ -11,7 +11,7 @@ Notable changes to cargo-heft. The format follows
 - `cargo heft rebuild`: how long `cargo build` takes after a one-line edit to
   each workspace crate (the 10 with most dependents by default, `--top N`
   for more, plus the cheapest built one as a floor), how many crates it recompiles, and
-  which crates use the slowest one directly. It appends an unused function to
+  which crates use the slowest one directly. It appends an unused constant to
   the crate's root file, builds, and cuts it off again, also on Ctrl-C, on
   SIGTERM and when the terminal is closed. The rest of the file is never
   written, so an edit saved meanwhile is kept. On nushell an edit to a base

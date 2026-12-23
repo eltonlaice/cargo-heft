@@ -1,9 +1,9 @@
 //! `cargo heft rebuild`: what an edit to each workspace crate costs, and
 //! what to change so that edits rebuild less.
 //!
-//! For each workspace crate it appends one unused function to the crate's
+//! For each workspace crate it appends one unused constant to the crate's
 //! root file, runs `cargo build`, counts the crates Cargo recompiles and the
-//! seconds it takes, and cuts the function off again. The time of a
+//! seconds it takes, and cuts the constant off again. The time of a
 //! rebuild after an edit depends far more on how many crates sit downstream
 //! of the edited one than on any profile setting, so that is what it shows.
 
@@ -21,11 +21,13 @@ Usage: cargo heft rebuild [--top <N>] [--json] [-- <cargo build args>]
   --json      machine-readable output
   -- <args>   extra arguments for `cargo build`, such as `--features x`
 
-Each timed crate gets one unused function appended to its root file, and cut
+Each timed crate gets one unused constant appended to its root file, and cut
 off again afterwards, even on Ctrl-C. Edits you save meanwhile are kept, but
 they count in the timing.";
 
-const PROBE: &str = "\n#[allow(dead_code)]\nfn __cargo_heft_rebuild_probe() {}\n";
+/// A constant without a name needs no `allow`, which `#![forbid(dead_code)]`
+/// would reject, and does not clash with a second one.
+const PROBE: &str = "\nconst _: () = (); // added by `cargo heft rebuild`\n";
 
 #[derive(Debug)]
 struct Member {
@@ -162,9 +164,9 @@ fn cut_probe(path: &Path) -> io::Result<()> {
     if text.ends_with(PROBE.as_bytes()) {
         return file.set_len((text.len() - PROBE.len()) as u64);
     }
-    if String::from_utf8_lossy(&text).contains("fn __cargo_heft_rebuild_probe") {
+    if String::from_utf8_lossy(&text).contains(PROBE.trim()) {
         return Err(io::Error::other(
-            "the function `__cargo_heft_rebuild_probe` is no longer at its end; remove it by hand",
+            "the line added by `cargo heft rebuild` is no longer at its end; remove it by hand",
         ));
     }
     Ok(())
@@ -430,15 +432,11 @@ mod tests {
         fs::write(&f, b"pub fn a() {}").unwrap();
         {
             let _p = Probe::place(&f).unwrap();
-            assert!(
-                fs::read_to_string(&f)
-                    .unwrap()
-                    .contains("__cargo_heft_rebuild_probe")
-            );
+            assert!(fs::read_to_string(&f).unwrap().contains(PROBE));
         }
         assert_eq!(fs::read(&f).unwrap(), b"pub fn a() {}");
 
-        // Code after the function: say so, and leave the file alone.
+        // Code after the probe: say so, and leave the file alone.
         let moved = format!("pub fn a() {{}}{PROBE}pub fn b() {{}}");
         fs::write(&f, &moved).unwrap();
         assert!(Probe::place(&f).unwrap_err().contains("by hand"));
