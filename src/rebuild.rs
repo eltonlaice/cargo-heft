@@ -3,14 +3,15 @@
 //!
 //! For each workspace crate it appends one unused function to the crate's
 //! root file, runs `cargo build`, counts the crates Cargo recompiles and the
-//! seconds it takes, and puts the file back exactly as it was. The time of a
+//! seconds it takes, and cuts the function off again. The time of a
 //! rebuild after an edit depends far more on how many crates sit downstream
 //! of the edited one than on any profile setting, so that is what it shows.
 
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
-use std::fs;
-use std::path::PathBuf;
+use std::fs::OpenOptions;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 const USAGE: &str = "\
@@ -20,8 +21,9 @@ Usage: cargo heft rebuild [--top <N>] [--json] [-- <cargo build args>]
   --json      machine-readable output
   -- <args>   extra arguments for `cargo build`, such as `--features x`
 
-Each timed crate gets one unused function appended to its root file, which
-is put back byte for byte afterwards, even on Ctrl-C.";
+Each timed crate gets one unused function appended to its root file, and cut
+off again afterwards, even on Ctrl-C. Edits you save meanwhile are kept, but
+they count in the timing.";
 
 const PROBE: &str = "\n#[allow(dead_code)]\nfn __cargo_heft_rebuild_probe() {}\n";
 
@@ -122,33 +124,57 @@ fn members(meta: &serde_json::Value) -> Result<Vec<Member>, String> {
     Ok(out)
 }
 
-/// Puts a probed file back as it was, however the measurement ends.
+/// A file with the probe at its end, which is cut off again however the
+/// measurement ends. The rest of the file is never written, so an edit saved
+/// meanwhile stays, and no failure can cost the user their source.
+#[derive(Debug)]
 struct Probe {
     path: PathBuf,
-    original: Vec<u8>,
 }
 
 impl Probe {
-    fn place(path: &PathBuf) -> Result<Probe, String> {
-        let original = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut probed = original.clone();
-        probed.extend_from_slice(PROBE.as_bytes());
-        fs::write(path, &probed).map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok(Probe {
-            path: path.clone(),
-            original,
-        })
+    fn place(path: &Path) -> Result<Probe, String> {
+        let add = || {
+            cut_probe(path)?; // left by a run that was killed
+            let mut file = OpenOptions::new().append(true).open(path)?;
+            let len = file.metadata()?.len();
+            file.write_all(PROBE.as_bytes())
+                .inspect_err(|_| drop(file.set_len(len))) // a full disk
+        };
+        add().map_err(|e: io::Error| format!("{}: {e}", path.display()))?;
+        Ok(Probe { path: path.into() })
     }
 }
 
 impl Drop for Probe {
     fn drop(&mut self) {
-        if let Err(e) = fs::write(&self.path, &self.original) {
-            eprintln!(
-                "cargo-heft: could not restore {}: {e}. Remove the function `__cargo_heft_rebuild_probe` at its end by hand.",
-                self.path.display()
-            );
+        if let Err(e) = cut_probe(&self.path) {
+            eprintln!("cargo-heft: could not restore {}: {e}", self.path.display());
         }
+    }
+}
+
+/// Cuts the probe off the end of a file, if it is there.
+fn cut_probe(path: &Path) -> io::Result<()> {
+    let mut file = OpenOptions::new().read(true).write(true).open(path)?;
+    let mut text = Vec::new();
+    file.read_to_end(&mut text)?;
+    if text.ends_with(PROBE.as_bytes()) {
+        return file.set_len((text.len() - PROBE.len()) as u64);
+    }
+    if String::from_utf8_lossy(&text).contains("fn __cargo_heft_rebuild_probe") {
+        return Err(io::Error::other(
+            "the function `__cargo_heft_rebuild_probe` is no longer at its end; remove it by hand",
+        ));
+    }
+    Ok(())
+}
+
+/// Call it only when no file has a probe: exiting runs no destructor.
+fn stop_if_interrupted() {
+    if let Some(code) = crate::interrupt::exit_code() {
+        eprintln!("interrupted; every file was put back");
+        std::process::exit(code);
     }
 }
 
@@ -216,19 +242,21 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
         serde_json::from_slice(&out.stdout).map_err(|e| format!("cargo metadata: {e}"))?;
     let all = members(&meta)?;
     eprintln!("building once so the timings start from an up-to-date target directory");
-    build(&extra)?;
+    let untimed = || {
+        let result = build(&extra);
+        stop_if_interrupted();
+        result
+    };
+    untimed()?;
     let timed = |m: &Member| -> Result<(f64, usize), String> {
         let probe = Probe::place(&m.src)?;
         let result = build(&extra);
         drop(probe);
-        if crate::interrupt::hit() {
-            eprintln!("interrupted; every file was put back");
-            std::process::exit(130);
-        }
+        stop_if_interrupted();
         let r = result?;
         // The restored file is newer than this build: build again, untimed,
         // or the next crate's timing would include recompiling this one.
-        build(&extra)?;
+        untimed()?;
         Ok(r)
     };
     // The crates with most dependents first.
@@ -366,6 +394,7 @@ fn print_report(rows: &[Row], workspace: usize, untimed: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn dependents_follow_build_edges_and_skip_dev_ones() {
@@ -408,6 +437,12 @@ mod tests {
             );
         }
         assert_eq!(fs::read(&f).unwrap(), b"pub fn a() {}");
+
+        // Code after the function: say so, and leave the file alone.
+        let moved = format!("pub fn a() {{}}{PROBE}pub fn b() {{}}");
+        fs::write(&f, &moved).unwrap();
+        assert!(Probe::place(&f).unwrap_err().contains("by hand"));
+        assert_eq!(fs::read_to_string(&f).unwrap(), moved);
         let _ = fs::remove_dir_all(&dir);
     }
 }

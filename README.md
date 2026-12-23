@@ -40,7 +40,8 @@ macOS, Linux and Windows.
   `cargo heft disk`.
 - `cargo heft rebuild` times a rebuild after a one-line edit to each workspace
   crate, counts the crates recompiled after it, and names the crate to split.
-  Every edited file is put back byte for byte, even on Ctrl-C.
+  Only its own function is added and cut off again, even on Ctrl-C, so edits you
+  save meanwhile are kept.
 - `cargo heft disk` measures the Cargo home and the rustup home by part and
   says what removing each part would cost, and with `--projects <DIR>` the
   target directory of every workspace under a directory.

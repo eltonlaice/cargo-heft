@@ -99,37 +99,64 @@ const SCENARIOS: &[Scenario] = &[
 ];
 
 /// Ctrl-C reaches cargo and this process together. Remembering it, instead of
-/// dying at once, lets `--what-if` remove its scratch directory first.
-#[cfg(unix)]
+/// dying at once, lets `--what-if` remove its scratch directory first, and
+/// `rebuild` put the user's source file back.
 mod interrupt {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicI32, Ordering};
 
-    static HIT: AtomicBool = AtomicBool::new(false);
+    /// The signal that arrived, 0 for none.
+    static SIGNAL: AtomicI32 = AtomicI32::new(0);
 
-    extern "C" fn on_sigint(_: i32) {
-        HIT.store(true, Ordering::SeqCst);
-    }
-
-    unsafe extern "C" {
-        fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
-    }
-
+    #[cfg(unix)]
     pub fn catch() {
-        // SIGINT is 2 on every Unix. The handler only stores a flag, which is
-        // async-signal-safe, and child processes get the default back at exec.
-        unsafe { signal(2, on_sigint) };
+        // The handler only stores a number, which is async-signal-safe, and
+        // child processes get the default back at exec.
+        extern "C" fn remember(signal: i32) {
+            SIGNAL.store(signal, Ordering::SeqCst);
+        }
+        unsafe extern "C" {
+            fn signal(signal: i32, handler: usize) -> usize;
+        }
+        const SIG_IGN: usize = 1;
+        // The terminal was closed, Ctrl-C, and a plain `kill`: the same
+        // numbers on every Unix.
+        const SIGHUP: i32 = 1;
+        for number in [SIGHUP, 2, 15] {
+            let handler = remember as extern "C" fn(i32) as usize;
+            unsafe {
+                // Under `nohup` a closed terminal is to be ignored: keep that.
+                if signal(number, handler) == SIG_IGN && number == SIGHUP {
+                    signal(number, SIG_IGN);
+                }
+            }
+        }
     }
 
-    pub fn hit() -> bool {
-        HIT.load(Ordering::SeqCst)
+    #[cfg(windows)]
+    pub fn catch() {
+        use windows_sys::Win32::System::Console::{
+            CTRL_BREAK_EVENT, CTRL_C_EVENT, SetConsoleCtrlHandler,
+        };
+        unsafe extern "system" fn remember(event: u32) -> windows_sys::core::BOOL {
+            let ours = event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT;
+            if ours {
+                SIGNAL.store(2, Ordering::SeqCst);
+            }
+            ours.into()
+        }
+        unsafe { SetConsoleCtrlHandler(Some(remember), 1) };
     }
-}
 
-#[cfg(not(unix))]
-mod interrupt {
+    #[cfg(not(any(unix, windows)))]
     pub fn catch() {}
-    pub fn hit() -> bool {
-        false
+
+    /// What to exit with when a signal arrived: 128 + its number, as a shell
+    /// reports it.
+    pub fn exit_code() -> Option<i32> {
+        match SIGNAL.load(Ordering::SeqCst) {
+            0 => None,
+            signal => Some(128 + signal),
+        }
     }
 }
 
@@ -682,10 +709,10 @@ impl Drop for Scratch {
 }
 
 fn stop_if_interrupted(scratch: &Scratch) {
-    if interrupt::hit() {
+    if let Some(code) = interrupt::exit_code() {
         let _ = fs::remove_dir_all(&scratch.0);
         eprintln!("interrupted; the temporary build directory was removed");
-        std::process::exit(130); // 128 + SIGINT, as a shell reports it
+        std::process::exit(code);
     }
 }
 

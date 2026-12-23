@@ -12,9 +12,10 @@ Notable changes to cargo-heft. The format follows
   each workspace crate (the 10 with most dependents by default, `--top N`
   for more, plus the cheapest built one as a floor), how many crates it recompiles, and
   which crates use the slowest one directly. It appends an unused function to
-  the crate's root file, builds, and puts the file back byte for byte, also
-  on Ctrl-C. On nushell an edit to a base crate costs 21.7 s and recompiles
-  25 crates, against 2.9 s for `nu` at the top: the crate graph, not a
+  the crate's root file, builds, and cuts it off again, also on Ctrl-C, on
+  SIGTERM and when the terminal is closed. The rest of the file is never
+  written, so an edit saved meanwhile is kept. On nushell an edit to a base
+  crate costs 21.7 s and recompiles 25 crates, against 2.9 s for `nu` at the top: the crate graph, not a
   profile setting, decides how long a rebuild takes. The floor is picked
   among the crates a plain `cargo build` builds. `--json` and `-- <cargo build
   args>` as for `--what-if`.
@@ -31,6 +32,8 @@ Notable changes to cargo-heft. The format follows
 - `--what-if` built into the workspace's separate build directory: it reused
   what was there, left its own files behind and did not measure them. It now
   keeps everything in its temporary directory. (#81)
+- `--what-if` left its temporary build directory behind on Ctrl-C on Windows,
+  on SIGTERM and when the terminal was closed.
 - The advice on `incremental = false` says that Cargo 1.99 and later already
   turn incremental off on CI. (#82)
 
