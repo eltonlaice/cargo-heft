@@ -6,6 +6,11 @@ Notable changes to cargo-heft. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `cargo heft rebuild` printed an empty table and said nothing was built when
+  Cargo was quiet: `-- --quiet`, `CARGO_TERM_QUIET` or `term.quiet`. (#89)
+
 ## [0.5.0] - 2026-12-23
 
 ### Added
