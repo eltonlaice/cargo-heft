@@ -545,3 +545,109 @@ fn a_missing_profile_suggests_building_that_profile() {
         assert!(out.stderr.contains(hint), "{dir}: {}", out.stderr);
     }
 }
+
+/// `cargo` or `cargo-heft` in the fixture, with a build directory of its own.
+fn split(program: &str, target: &Path, build: &Path) -> Command {
+    let mut cmd = Command::new(program);
+    cmd.current_dir(fixture())
+        .env("CARGO_TARGET_DIR", target)
+        .env("CARGO_BUILD_BUILD_DIR", build)
+        .env("CARGO_INCREMENTAL", "1");
+    cmd
+}
+
+/// Cargo has `build.build-dir` from 1.91; before that there is one directory.
+fn cargo_has_build_dir() -> bool {
+    let version = stdout(Command::new(env!("CARGO")).arg("--version"));
+    let minor = version.split('.').nth(1).and_then(|m| m.parse().ok());
+    minor.is_some_and(|m: u32| m >= 91)
+}
+
+#[test]
+fn a_separate_build_directory_is_measured_too() {
+    if !cargo_has_build_dir() {
+        return;
+    }
+    // Beside the target directory, and inside it.
+    for build in ["build-dir", "target/build-dir"] {
+        let dir = TempDir::new("split");
+        let (target, build) = (dir.join("target"), dir.join(build));
+        stdout(split(env!("CARGO"), &target, &build).arg("build"));
+        // Cargo hard-links or copies between the two, by platform. Link one
+        // file by hand, so that every platform has a file in both.
+        let linked = write_sized(&build, "debug/linked", 65536, b'x');
+        hard_link(&linked, &target.join("debug/linked"));
+
+        let json = stdout(split(BIN, &target, &build).arg("--json"));
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_consistent(&v);
+        for kind in ["incremental", "fingerprint", "binary"] {
+            assert!(v["by_kind"][kind].as_u64() > Some(0), "no {kind} in {v}");
+        }
+        let profiles: Vec<_> = v["by_profile"].as_object().unwrap().keys().collect();
+        assert_eq!(profiles, ["(not in a profile)", "debug"]);
+
+        let directories = v["directories"].as_array().unwrap();
+        let kinds: Vec<_> = directories.iter().map(|d| &d["kind"]).collect();
+        assert_eq!(kinds, ["target", "build"]);
+        // One `du` over both counts a hard link once. A nested directory is
+        // already in the first; naming it again, BSD `du` would add it twice.
+        #[cfg(unix)]
+        {
+            let total = v["total_bytes"].as_u64().unwrap();
+            let mut du = Command::new("du");
+            du.arg("-skc").arg(&target);
+            if !build.starts_with(&target) {
+                du.arg(&build);
+            }
+            let du = stdout(&mut du);
+            let du = du.lines().last().unwrap().split_whitespace().next();
+            assert_eq!(total.div_ceil(1024).to_string(), du.unwrap(), "{v}");
+            // The build directory has every file in both, so it matches alone.
+            assert_matches_du(directories[1]["bytes"].as_u64().unwrap(), &build);
+        }
+
+        let text = stdout(&mut split(BIN, &target, &build));
+        assert!(text.contains("target directory"), "{text}");
+        assert!(text.contains("build directory"), "{text}");
+
+        // Named by hand, the target directory is measured alone.
+        let mut alone = split(BIN, &target, &build);
+        let json = stdout(alone.arg("--json").arg("--target-dir").arg(&target));
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_consistent(&v);
+        assert_eq!(v["directories"].as_array().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn a_build_directory_without_a_target_directory_is_measured() {
+    if !cargo_has_build_dir() {
+        return;
+    }
+    let dir = TempDir::new("build-only");
+    let (target, build) = (dir.join("target"), dir.join("build-dir"));
+    write_sized(&build, "debug/build/x", 4096, b'x');
+    let json = stdout(split(BIN, &target, &build).arg("--json"));
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_consistent(&v);
+    assert_eq!(v["directories"][0]["kind"], "build");
+}
+
+#[test]
+fn what_if_leaves_the_build_directory_alone() {
+    let dir = TempDir::new("what-if-split");
+    let (target, build) = (dir.join("target"), dir.join("build-dir"));
+    let json = stdout(
+        split(BIN, &target, &build)
+            .args(["--what-if", "--json", "--only", "configured,no-incremental"])
+            // It would win over the profile setting that is being compared.
+            .env_remove("CARGO_INCREMENTAL")
+            .env_remove("CI"),
+    );
+    assert!(!build.exists(), "built into the user's build directory");
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let size = |i: usize| v["scenarios"][i]["total_bytes"].as_u64().unwrap();
+    // The incremental cache is measured: about a quarter of this build.
+    assert!(size(1) * 10 < size(0) * 9, "{v}");
+}

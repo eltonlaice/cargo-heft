@@ -6,8 +6,6 @@ Notable changes to cargo-heft. The format follows
 
 ## [Unreleased]
 
-## [Unreleased]
-
 ### Added
 
 - `cargo heft rebuild`: how long `cargo build` takes after a one-line edit to
@@ -20,6 +18,20 @@ Notable changes to cargo-heft. The format follows
   profile setting, decides how long a rebuild takes. The floor is picked
   among the crates a plain `cargo build` builds. `--json` and `-- <cargo build
   args>` as for `--what-if`.
+- `--json` has a `directories` list: the kind (`target` or `build`), path and
+  size of each directory measured. (#80)
+
+### Fixed
+
+- A separate build directory (`build.build-dir`, `CARGO_BUILD_BUILD_DIR`) was
+  left out of the report without a word. It is now measured with the target
+  directory, the size of each is shown, and a file hard-linked between them is
+  counted once. (#80)
+- `--what-if` built into the workspace's separate build directory: it reused
+  what was there, left its own files behind and did not measure them. It now
+  keeps everything in its temporary directory. (#81)
+- The advice on `incremental = false` says that Cargo 1.99 and later already
+  turn incremental off on CI. (#82)
 
 ## [0.4.0] - 2026-12-02
 

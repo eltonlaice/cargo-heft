@@ -24,8 +24,10 @@ project's own configuration:
 ## What stands out
 
 - Turning incremental off saves 30 to 47% of a fresh build on every one of
-  the five. It makes rebuilds after an edit slower, so this is a saving for
-  CI and for caches, not for local work.
+  the five. It makes rebuilds after an edit slower, so it is a trade for
+  local work. On CI, Cargo 1.99 and later already do this when `CI` is set;
+  setting it there matters only with an older Cargo, or where incremental was
+  turned on explicitly.
 - `line-tables-only` saves 20 to 27% where the project uses Cargo's default
   debuginfo (tokio, ripgrep, nushell), and nothing on the two that have
   already reduced it: ruff sets `debug = "line-tables-only"` in its own

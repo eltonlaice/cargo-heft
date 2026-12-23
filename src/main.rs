@@ -40,7 +40,8 @@ Usage: cargo heft [--target-dir <DIR>] [--top <N>] [--json]
        cargo heft clean [--rebuilt] [--download] [--exclude <X>]... [--projects <DIR>]... [--json]
        cargo heft rebuild [--top <N>] [--json] [-- <cargo build args>]
 
-  --target-dir <DIR>  directory to measure (default: the workspace's target dir)
+  --target-dir <DIR>  directory to measure (default: the workspace's target dir,
+                      and its build dir when that is separate)
   --top <N>           crates to list (default 15)
   --json              machine-readable output
   --what-if           build this workspace from scratch once per profile setting,
@@ -338,6 +339,8 @@ struct Report {
     by_content: BTreeMap<String, u64>,
     /// Bytes of standalone `.rmeta` files whose `.rlib` holds the same metadata.
     duplicated_metadata: u64,
+    /// What each measured directory adds to the total, in the order given.
+    by_root: Vec<u64>,
 }
 
 /// Logical bytes of metadata and debuginfo inside one file.
@@ -393,7 +396,10 @@ fn parts<R: io::Read + io::Seek>(file: R, is_archive: bool) -> Parts {
 }
 
 struct File {
+    /// Relative to the measured directory it is in, `roots[root]`.
     rel: PathBuf,
+    path: PathBuf,
+    root: usize,
     bytes: u64,
     id: (u64, u64),
     executable: bool,
@@ -405,23 +411,32 @@ fn at(path: &Path) -> impl Fn(io::Error) -> io::Error + '_ {
     move |e| io::Error::new(e.kind(), format!("cannot read {}: {e}", path.display()))
 }
 
+/// Walks `dir`, in `roots[root]`, naming paths from `base`. Another root inside
+/// it, such as a build directory under `target/`, is left for its own walk.
 fn walk(
-    root: &Path,
+    roots: &[PathBuf],
+    root: usize,
+    base: &Path,
     dir: &Path,
     files: &mut Vec<File>,
     dirs: &mut Vec<(PathBuf, u64)>,
 ) -> io::Result<()> {
     for entry in fs::read_dir(dir).map_err(at(dir))? {
         let path = entry.map_err(at(dir))?.path();
+        if roots.contains(&path) {
+            continue;
+        }
         let md = fs::symlink_metadata(&path).map_err(at(&path))?;
         let (bytes, id, executable) = disk_usage(&path, &md);
-        let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
+        let rel = path.strip_prefix(base).unwrap_or(&path).to_path_buf();
         if md.is_dir() {
             dirs.push((rel, bytes));
-            walk(root, &path, files, dirs)?;
+            walk(roots, root, base, &path, files, dirs)?;
         } else {
             files.push(File {
                 rel,
+                path,
+                root,
                 bytes,
                 id,
                 executable,
@@ -520,13 +535,7 @@ impl Report {
 
 impl Report {
     /// Splits a file's on-disk bytes by what is inside it.
-    fn add_content(
-        &mut self,
-        root: &Path,
-        f: &File,
-        kind: &str,
-        rlibs: &mut BTreeMap<PathBuf, u64>,
-    ) {
+    fn add_content(&mut self, f: &File, kind: &str, rlibs: &mut BTreeMap<PathBuf, u64>) {
         let mut put = |name: &str, bytes: u64| {
             if bytes > 0 {
                 *self.by_content.entry(name.into()).or_default() += bytes;
@@ -540,7 +549,7 @@ impl Report {
             | "dylib"
             | "build script executable" => {
                 // A file that cannot be opened counts as code, as before.
-                let (len, p) = match fs::File::open(root.join(&f.rel)) {
+                let (len, p) = match fs::File::open(&f.path) {
                     Ok(file) => (
                         file.metadata().map_or(0, |m| m.len()),
                         parts(file, matches!(kind, "rlib" | "static library")),
@@ -568,24 +577,40 @@ impl Report {
     }
 }
 
-fn measure(root: &Path) -> io::Result<Report> {
-    let mut r = Report::default();
-    let mut files = Vec::new();
-    let (bytes, ..) = disk_usage(root, &fs::symlink_metadata(root).map_err(at(root))?);
-    // Inside a target directory, name paths from its root (see locate_in_target).
-    let (base, prefix) = locate_in_target(root).unwrap_or((root.to_path_buf(), PathBuf::new()));
-    let mut dirs = vec![(prefix.clone(), bytes)];
-    walk(&base, root, &mut files, &mut dirs)?;
+/// Measures the directories in `roots` (real paths) as one: a target directory,
+/// and the build directory when that is separate. Cargo splits one tree over
+/// the two (`debug/app` in one, `debug/build` in the other), so paths are read
+/// relative to the directory they are in, and `debug` is the same profile.
+fn measure(roots: &[PathBuf]) -> io::Result<Report> {
+    let mut r = Report {
+        by_root: vec![0; roots.len()],
+        ..Report::default()
+    };
+    let (mut files, mut dirs, mut above) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, root) in roots.iter().enumerate() {
+        let first = dirs.len();
+        let (bytes, ..) = disk_usage(root, &fs::symlink_metadata(root).map_err(at(root))?);
+        // Inside a target directory, name paths from its root (see
+        // locate_in_target). Only a directory given by hand can be.
+        let (base, prefix) = match roots {
+            [_] => locate_in_target(root),
+            _ => None,
+        }
+        .unwrap_or((root.clone(), PathBuf::new()));
+        dirs.push((prefix.clone(), bytes));
+        walk(roots, i, &base, root, &mut files, &mut dirs)?;
+        r.by_root[i] += dirs[first..].iter().map(|(_, b)| b).sum::<u64>();
+        // A profile the measured directory sits in, such as `debug` when
+        // measuring `debug/build`, is above it and was not walked.
+        above.extend(
+            prefix
+                .ancestors()
+                .filter(|a| !a.as_os_str().is_empty() && is_profile_dir(&base.join(a)))
+                .map(Path::to_path_buf),
+        );
+    }
     let mut profiles = profile_dirs(&dirs);
-    // A profile the measured directory sits in, such as `debug` when measuring
-    // `debug/build`, is above it and was not walked.
-    profiles.extend(
-        prefix
-            .ancestors()
-            .filter(|a| !a.as_os_str().is_empty() && is_profile_dir(&base.join(a)))
-            .map(Path::to_path_buf),
-    );
-    let root = base.as_path();
+    profiles.extend(above);
     let layout = Layout {
         profiles,
         packages: files.iter().filter_map(|f| target_of(&f.rel)).collect(),
@@ -602,8 +627,11 @@ fn measure(root: &Path) -> io::Result<Report> {
     // rustc hard-links objects and metadata between `deps` and `incremental`.
     // Count each inode once, as the artifact outside `incremental`, so that
     // "incremental" is what deleting that directory would actually free.
+    // A file in both directories counts in the later one, the build directory,
+    // so the target directory's size is what deleting that would free.
     let in_incremental = |f: &File| f.rel.iter().any(|c| c == "incremental");
-    files.sort_by(|a, b| (in_incremental(a), &a.rel).cmp(&(in_incremental(b), &b.rel)));
+    let order = |f: &File| (in_incremental(f), std::cmp::Reverse(f.root));
+    files.sort_by(|a, b| order(a).cmp(&order(b)).then_with(|| a.rel.cmp(&b.rel)));
     let mut seen = HashSet::new();
     let (mut rlibs, mut rmetas) = (BTreeMap::new(), Vec::new());
     for f in &files {
@@ -618,8 +646,9 @@ fn measure(root: &Path) -> io::Result<Report> {
             true => "symlink",
             false => classify(&f.rel, f.executable, script_unit),
         };
+        r.by_root[f.root] += f.bytes;
         r.add(&f.rel, kind, f.bytes, &layout);
-        r.add_content(root, f, kind, &mut rlibs);
+        r.add_content(f, kind, &mut rlibs);
         if kind == "rmeta" {
             rmetas.push(f);
         }
@@ -683,6 +712,8 @@ fn what_if(
             .args(["build", "--profile", profile])
             .args(extra)
             .env("CARGO_TARGET_DIR", &dir)
+            // A build directory of the user's own would be reused, and missed.
+            .env("CARGO_BUILD_BUILD_DIR", &dir)
             .envs(
                 settings
                     .iter()
@@ -698,7 +729,7 @@ fn what_if(
                 String::from_utf8_lossy(&out.stderr)
             ));
         }
-        let total = measure(&dir)
+        let total = measure(std::slice::from_ref(&dir))
             .map_err(|e| format!("{}: {e}", dir.display()))?
             .total;
         let _ = fs::remove_dir_all(&dir); // one build on disk at a time
@@ -743,28 +774,33 @@ fn what_if(
         );
     }
     say!("\n  note: these are builds from scratch. `incremental = false` makes rebuilds after an");
-    say!("  edit slower, so it suits CI more than local work. Less debuginfo means a debugger");
-    say!("  shows less: `line-tables-only` keeps backtraces with file and line.");
+    say!("  edit slower, and Cargo 1.99 and later already turn incremental off when `CI` is set.");
+    say!("  Less debuginfo means a debugger shows less: `line-tables-only` keeps backtraces");
+    say!("  with file and line.");
     Ok(())
 }
 
-fn default_target_dir() -> Result<PathBuf, String> {
-    if let Some(d) = env::var_os("CARGO_TARGET_DIR") {
-        return Ok(d.into());
-    }
+/// The workspace's target directory, and its build directory when that is a
+/// separate one, as `cargo metadata` gives them.
+fn default_dirs() -> Result<(PathBuf, Option<PathBuf>), String> {
+    let from_env = env::var_os("CARGO_TARGET_DIR").map(PathBuf::from);
     let out = cargo()
         .args(["metadata", "--format-version", "1", "--no-deps"])
         .output()
         .map_err(|e| format!("could not run cargo metadata: {e}"))?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        // Not in a workspace, but the variable names a directory to measure.
+        return from_env
+            .map(|t| (t, None))
+            .ok_or_else(|| String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
     let v: serde_json::Value =
         serde_json::from_slice(&out.stdout).map_err(|e| format!("cargo metadata: {e}"))?;
-    v["target_directory"]
-        .as_str()
-        .map(PathBuf::from)
-        .ok_or_else(|| "no target_directory".into())
+    let path = |k: &str| v[k].as_str().map(PathBuf::from);
+    let target = path("target_directory").ok_or("no target_directory")?;
+    // Cargo before 1.91 has no `build_directory`.
+    let build = path("build_directory").filter(|b| *b != target);
+    Ok((from_env.unwrap_or(target), build))
 }
 
 /// Decimal units (1 kB = 1000 bytes). The unit is picked after rounding, so
@@ -920,11 +956,13 @@ fn run() -> Result<(), String> {
             json,
         );
     }
-    let target = match target {
-        Some(t) => t,
-        None => default_target_dir()?,
+    let (target, build) = match target {
+        Some(t) => (t, None),
+        None => default_dirs()?,
     };
-    if !target.is_dir() {
+    // `cargo check` can fill the build directory and make no target directory.
+    let build = build.filter(|b| b.is_dir());
+    if !target.is_dir() && build.is_none() {
         let why = if target.exists() {
             "is not a directory"
         } else {
@@ -946,7 +984,18 @@ fn run() -> Result<(), String> {
     }
     // A symlinked target directory is measured where it points, as `du -sL`
     // would; `du -s` on the link counts only the link.
-    let real = target.canonicalize().unwrap_or_else(|_| target.clone());
+    let mut measured = vec![("target", &target)];
+    measured.extend(build.as_ref().map(|b| ("build", b)));
+    measured.retain(|(_, d)| d.is_dir());
+    let mut real: Vec<PathBuf> = Vec::new();
+    measured.retain(|(_, d)| {
+        let path = d.canonicalize().unwrap_or_else(|_| d.to_path_buf());
+        let new = !real.contains(&path); // two names for one directory
+        if new {
+            real.push(path);
+        }
+        new
+    });
     let r = measure(&real).map_err(|e| {
         format!("{e}\nNothing was measured: a total that skipped it would be too small.")
     })?;
@@ -954,6 +1003,13 @@ fn run() -> Result<(), String> {
         let out = serde_json::json!({
             "schema_version": SCHEMA_VERSION,
             "target_dir": target.to_string_lossy(),
+            "directories": measured
+                .iter()
+                .zip(&r.by_root)
+                .map(|((kind, path), bytes)| {
+                    serde_json::json!({ "kind": kind, "path": path.to_string_lossy(), "bytes": bytes })
+                })
+                .collect::<Vec<_>>(),
             "total_bytes": r.total,
             "by_kind": r.by_kind,
             "by_content": r.by_content,
@@ -964,16 +1020,31 @@ fn run() -> Result<(), String> {
         say!("{out:#}");
     } else {
         // du -h counts in units of 1024; say so before the totals look wrong.
-        let shown = match fs::symlink_metadata(&target).is_ok_and(|m| m.is_symlink()) {
-            true => format!("{} -> {}", target.display(), real.display()),
-            false => target.display().to_string(),
-        };
+        let names: Vec<String> = measured
+            .iter()
+            .zip(&real)
+            .map(
+                |((_, d), real)| match fs::symlink_metadata(d).is_ok_and(|m| m.is_symlink()) {
+                    true => format!("{} -> {}", d.display(), real.display()),
+                    false => d.display().to_string(),
+                },
+            )
+            .collect();
         say!(
             "{}: {} on disk ({:.1} MiB in the units du -h uses)",
-            shown,
+            names.join(" + "),
             human(r.total),
             r.total as f64 / 1_048_576.0
         );
+        if measured.len() > 1 {
+            for ((kind, _), bytes) in measured.iter().zip(&r.by_root) {
+                say!(
+                    "  {:<28} {:>12}",
+                    format!("{kind} directory"),
+                    human(*bytes)
+                );
+            }
+        }
         print_table("by kind", &r.by_kind, r.total, usize::MAX);
         print_table("by content", &r.by_content, r.total, usize::MAX);
         // "other" in this view is every kind that holds no compiled code.
