@@ -648,6 +648,7 @@ fn what_if_leaves_the_build_directory_alone() {
     assert!(!build.exists(), "built into the user's build directory");
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     let size = |i: usize| v["scenarios"][i]["total_bytes"].as_u64().unwrap();
-    // The incremental cache is measured: about a quarter of this build.
-    assert!(size(1) * 10 < size(0) * 9, "{v}");
+    // The incremental cache is measured. In bytes, not as a share: it is about
+    // 600 kB everywhere, but the binaries beside it are far larger on Linux.
+    assert!(size(1) + 256 * 1024 < size(0), "{v}");
 }
